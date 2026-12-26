@@ -17,7 +17,7 @@ from gwf.backends.local import get_socket_path
 
 ROOT = Path(__file__).resolve().parents[2]
 GWFLOW = Path(sys.prefix, "bin", "gwflow")
-TASK = "summary__example"
+TASK = "qsee__pair"
 
 
 def gwflow(*args):
@@ -30,28 +30,53 @@ def status():
     return row
 
 
+def check(work):
+    import csv
+    import gzip
+
+    folder = work / "results/quality"
+
+    def rows(name):
+        with gzip.open(folder / f"tumour.qsee.{name}.tsv.gz", "rt") as stream:
+            return list(csv.DictReader(stream, delimiter="\t"))
+
+    readings = rows("vis.data")
+    assert {(r["SampleId"], r["SampleType"]) for r in readings} == {("tumour", "TUMOR"), ("normal", "NORMAL")}
+    assert {r["SourceTool"] for r in readings} == {"BAM_METRICS", "COBALT", "ESVEE", "PURPLE", "REDUX"}
+    coverage = {r["SampleId"]: r["QcStatus"] for r in rows("status") if r["FeatureName"] == "MEAN_COVERAGE"}
+    assert coverage == {"tumour": "WARN", "normal": "WARN"}
+    assert (folder / "tumour.qsee.vis.report.pdf").read_bytes().startswith(b"%PDF-")
+    assert (folder / "tumour.qsee.vis.report.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
 def exercise(work):
-    def run(expected):
+    def run():
         gwflow("run", TASK)
-        gwflow("wait", TASK, "--interval", "1", "--timeout", "600")
-        assert (work / "results/summary/count.txt").read_text() == f"{expected}\n"
+        gwflow("wait", TASK, "--interval", "1", "--timeout", "900")
+        check(work)
         row = status()
         assert row["next_action"] == "reuse" and row["attempt_id"], row
         return row["attempt_id"]
 
-    first = run(2)
+    inputs = {p: hashlib.sha256(p.read_bytes()).digest()
+              for p in (work / "data").rglob("*") if p.is_file()}
+    first = run()
     gwflow("clean", TASK, "--delete")
+    check(work)
     assert status()["next_action"] == "reuse"
-    assert run(2) == first
-    (work / "profile.toml").write_text("[count]\nminimum_length = 2\n")
+    assert run() == first
+    profile = work / "profile.toml"
+    profile.write_text(profile.read_text().replace("cores = 1", "cores = 2"))
     assert status()["next_action"] == "run"
-    second = run(1)
+    second = run()
     assert first != second
-    return {"initial_attempt": first, "changed_attempt": second}
+    assert all(hashlib.sha256(p.read_bytes()).digest() == expected for p, expected in inputs.items())
+    return {"initial_attempt": first, "changed_attempt": second, "input_files": len(inputs)}
 
 
 def setup(work, image):
-    for name in ("workflow.py", "profile.toml", "lines.txt"):
+    shutil.copytree(ROOT / "example/data", work / "data")
+    for name in ("workflow.py", "profile.toml"):
         shutil.copy(ROOT / "example" / name, work)
     package = files("gwflow_hmftools_qsee")
     assert Path(package).resolve().is_relative_to(Path(sys.prefix).resolve())
