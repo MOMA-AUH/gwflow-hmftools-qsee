@@ -1,12 +1,13 @@
-from dataclasses import dataclass
+"""Sample name constraints for paired HMF analysis."""
+
+import re
 
 
-@dataclass(frozen=True)
-class CountParameters:
-    """Minimum number of characters per line, excluding the line ending."""
-
-    minimum_length: int = 0
-
-    def __post_init__(self):
-        if type(self.minimum_length) is not int or self.minimum_length < 0:
-            raise ValueError("minimum_length must be a nonnegative integer")
+def validate_pair(tumor, normal):
+    for role, name in (("tumor", tumor), ("normal", normal)):
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
+            raise ValueError(f"Invalid {role} name")
+        if len(name + ".bam_metric.gene_coverage.tsv") > 255:
+            raise ValueError(f"{role} filename exceeds 255 bytes")
+    if tumor == normal:
+        raise ValueError("tumor and normal must have distinct sample names")

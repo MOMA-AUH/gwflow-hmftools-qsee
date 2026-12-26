@@ -1,13 +1,14 @@
 import json
 import shlex
+from collections.abc import Mapping
 from importlib.resources import files
 from pathlib import Path
 
 from gwflow import Task, task_template
 
-from .inputs import TextInput
-from .parameters import CountParameters
-from .resources import Resources
+from .inputs import stage_inputs
+from .parameters import validate_pair
+from .resources import job_budget
 
 
 def _image(path):
@@ -23,38 +24,44 @@ def _image(path):
 
 
 @task_template
-def count_lines(
+def qsee(
     *,
-    text: TextInput,
-    parameters: CountParameters,
-    resources: Resources = Resources(),
+    tumor: str,
+    normal: str,
+    tumor_bamtools: Mapping,
+    normal_bamtools: Mapping,
+    cobalt: Mapping,
+    esvee: Mapping,
+    purple: Mapping,
+    tumor_duplicate_frequency,
+    driver_panel,
+    cohort_percentiles,
+    resources: Mapping,
     image: str | Path | None = None,
 ) -> Task:
-    """Retain the number of UTF-8 lines meeting the requested length."""
-    if not isinstance(text, TextInput) or not isinstance(parameters, CountParameters):
-        raise TypeError("Expected TextInput and CountParameters")
-    if not isinstance(resources, Resources):
-        raise TypeError("Expected Resources")
-    task = Task(inputs=[text.path])
-    target = task.target(
-        "count",
-        inputs=[text.path],
-        stage_as={"input.txt": text.path},
-        outputs=["count.txt"],
-        cores=1,
-        memory=resources.memory,
-        walltime=resources.walltime,
-        image=_image(image),
-    )
-    # Include the computation and its effective arguments in the tracked command.
-    program = (
-        "import sys\n"
-        "minimum = int(sys.argv[1])\n"
-        "with open('input.txt', encoding='utf-8') as lines:\n"
-        "    print(sum(len(line.rstrip('\\n')) >= minimum for line in lines))"
-    )
-    command = ["micromamba", "run", "-p", "/opt/conda/envs/runtime",
-               "python", "-Ic", program, str(parameters.minimum_length)]
-    target << shlex.join(command) + " > count.txt"
-    task.retain("count", source=target.output("count.txt"), path="count.txt")
+    """Assess one Illumina WGS pair and retain both QSEE tables and reports."""
+    validate_pair(tumor, normal)
+    options, heap = job_budget(resources)
+    staged = stage_inputs(tumor, normal, tumor_bamtools, normal_bamtools, cobalt, esvee, purple,
+                          tumor_duplicate_frequency, driver_panel, cohort_percentiles)
+    outputs = {
+        "status": f"{tumor}.qsee.status.tsv.gz",
+        "vis_data": f"{tumor}.qsee.vis.data.tsv.gz",
+        "report_pdf": f"{tumor}.qsee.vis.report.pdf",
+        "report_png": f"{tumor}.qsee.vis.report.png",
+    }
+    task = Task(inputs=list(staged.values()))
+    target = task.target("process", inputs=task.inputs, stage_as=staged,
+                         outputs=list(outputs.values()), image=_image(image), **options)
+    # This REDUX release does not provide base recalibration or microsatellite error tables.
+    target << shlex.join([
+        "micromamba", "run", "-p", "/opt/conda/envs/runtime", "qsee", f"-Xmx{heap}m",
+        "-tumor", tumor, "-reference", normal, "-sample_data_dir", "input/",
+        "-cohort_percentiles_file", "input/qsee.cohort.percentiles.tsv.gz",
+        "-sequencing_type", "ILLUMINA", "-driver_gene_panel", "input/panel.tsv",
+        "-skip_categories", "BASE_QUAL_RECALIBRATION,MS_INDEL_ERROR",
+        "-threads", str(options["cores"]), "-output_dir",
+    ]) + ' "$PWD/"'
+    for key, name in outputs.items():
+        task.retain(key, source=target.output(name), path=name)
     return task
