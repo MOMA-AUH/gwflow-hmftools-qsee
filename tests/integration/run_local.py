@@ -43,6 +43,9 @@ def check(work):
     readings = rows("vis.data")
     assert {(r["SampleId"], r["SampleType"]) for r in readings} == {("tumour", "TUMOR"), ("normal", "NORMAL")}
     assert {r["SourceTool"] for r in readings} == {"BAM_METRICS", "COBALT", "ESVEE", "PURPLE", "REDUX"}
+    for sample in ("tumour", "normal"):
+        features = {row["FeatureType"] for row in readings if row["SampleId"] == sample}
+        assert {"BQR_PER_ORIG_QUAL", "MS_INDEL_ERROR_RATES"} <= features
     coverage = {r["SampleId"]: r["QcStatus"] for r in rows("status") if r["FeatureName"] == "MEAN_COVERAGE"}
     assert coverage == {"tumour": "WARN", "normal": "WARN"}
     assert (folder / "tumour.qsee.vis.report.pdf").read_bytes().startswith(b"%PDF-")

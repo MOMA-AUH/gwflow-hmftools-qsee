@@ -1,5 +1,7 @@
 # gwflow-hmftools-qsee
 
+Supply tumor_redux and normal_redux together to include base quality recalibration and microsatellite indel error metrics from bqr and ms_table.
+
 Use `qsee` to assess one matched tumor and normal Illumina whole-genome
 pair with [HMFtools QSEE](https://github.com/hartwigmedical/hmftools/tree/master/qsee)
 1.0. The task runs QSEE in WGS mode with its default quality thresholds.
@@ -20,9 +22,9 @@ listed here become dependencies.
 Also pass the tumor REDUX `duplicate_frequency` file as
 `tumor_duplicate_frequency`, the shared driver panel TSV as `driver_panel`,
 and a QSEE cohort percentiles TSV.gz for comparable Illumina WGS data as
-`cohort_percentiles`. Keep the job budget in `resources`. The current REDUX
-workflow omits the tables needed for base quality recalibration and
-microsatellite indel error analysis. QSEE skips these two categories.
+`cohort_percentiles`. Keep the job budget in `resources`. Omitting both REDUX
+mappings skips base quality recalibration and microsatellite indel error
+analysis. The example uses simulated calibration data.
 
 | Output | File |
 | --- | --- |
