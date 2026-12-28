@@ -25,6 +25,15 @@ def inputs():
 
 
 class QseeTests(unittest.TestCase):
+    def test_calibration(self):
+        tumor = dict(bqr="a", ms_table="b")
+        normal = dict(bqr="c", ms_table="d")
+        target = qsee(**inputs(), tumor_redux=tumor, normal_redux=normal).targets["process"]
+        self.assertNotIn("-skip_categories", target.spec)
+        self.assertEqual(target.stage_as["input/Case-N.redux.ms_table.tsv.gz"], "d")
+        with self.assertRaisesRegex(ValueError, "REDUX"):
+            qsee(**inputs(), tumor_redux=tumor)
+
     def test_paired_wgs_quality_report(self):
         args = inputs()
         args["tumor_bamtools"]["exon_coverage"] = "unused"
